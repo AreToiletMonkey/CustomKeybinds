@@ -108,7 +108,7 @@ struct $modify(PauseLayer) {
 
 struct $modify(UILayer) {
     static void onModify(auto& self) {
-        (void)self.setHookPriority("UILayer::handleKeypress", Priority::Late);
+        (void)self.setHookPriority("UILayer::handleAction", Priority::Late);
     }
 
     static inline int platformButton() {
@@ -132,18 +132,7 @@ struct $modify(UILayer) {
         return playLayer != nullptr && playLayer == PlayLayer::get() && playLayer->getChildByType<UILayer>(0) == this;
     }
 
-    void pressKeyFallthrough(enumKeyCodes key, bool down, double timestamp) {
-        auto dispatcher = CCDirector::get()->getKeyboardDispatcher();
-
-        auto shift = dispatcher->getShiftKeyPressed();
-        auto ctrl = dispatcher->getControlKeyPressed();
-        auto alt = dispatcher->getAltKeyPressed();
-        auto cmd = dispatcher->getCommandKeyPressed();
-
-        pressKeyFallthrough(key, down, shift, ctrl, alt, cmd, timestamp);
-    }
-
-    void pressKeyFallthrough(enumKeyCodes key, bool down, bool shift, bool ctrl, bool alt, bool cmd, double timestamp) {
+    void pressActionFallthrough(GJActionID action, bool down, double timestamp) {
         // amazing hack
         if (this->isPaused())
             return;
@@ -156,24 +145,9 @@ struct $modify(UILayer) {
         auto quickKeys = GM->getGameVariable("0163");
         GM->setGameVariable("0163", true);
 
-        auto dispatcher = CCDirector::get()->getKeyboardDispatcher();
-
-        auto oShift = dispatcher->getShiftKeyPressed();
-        auto oCtrl = dispatcher->getControlKeyPressed();
-        auto oAlt = dispatcher->getAltKeyPressed();
-        auto oCmd = dispatcher->getCommandKeyPressed();
-
-        dispatcher->updateModifierKeys(shift, ctrl, alt, cmd);
-
-        allowKeyDownThrough = true;
-        if (down) {
-            this->keyDown(key, timestamp);
-        } else {
-            this->keyUp(key, timestamp);
-        }
-        allowKeyDownThrough = false;
-
-        dispatcher->updateModifierKeys(oShift, oCtrl, oAlt, oCmd);
+        allowActionThrough = true;
+        this->handleAction(static_cast<int>(action), down, timestamp);
+        allowActionThrough = false;
 
         //disable quick keys to restore previous state
         GM->setGameVariable("0163", quickKeys);
@@ -230,14 +204,14 @@ struct $modify(UILayer) {
                 if (repeat || this->isPaused()) {
                     return ListenerResult::Propagate;
                 }
-                this->pressKeyFallthrough(KEY_Z, down, timestamp);
+                this->pressActionFallthrough(GJActionID::PlaceCheckpoint, down, timestamp);
                 return ListenerResult::Stop;
             });
             this->defineKeybind("delete-checkpoint", [this](bool down, bool repeat, double timestamp) {
                 if (repeat || this->isPaused()) {
                     return ListenerResult::Propagate;
                 }
-                this->pressKeyFallthrough(KEY_X, down, timestamp);
+                this->pressActionFallthrough(GJActionID::DeleteCheckpoint, down, timestamp);
                 return ListenerResult::Stop;
             });
             this->defineKeybind("pause-level", [this](bool down, bool repeat, double timestamp) {
@@ -251,48 +225,48 @@ struct $modify(UILayer) {
                 if (repeat || this->isPaused() || !this->isCurrentPlayLayer()) {
                     return ListenerResult::Propagate;
                 }
-                this->pressKeyFallthrough(KEY_R, down, false, false, false, false, timestamp);
+                this->pressActionFallthrough(GJActionID::Retry, down, timestamp);
                 return ListenerResult::Stop;
             });
             this->defineKeybind("full-restart-level", [this](bool down, bool repeat, double timestamp) {
                 if (repeat || this->isPaused() || !this->isCurrentPlayLayer()) {
                     return ListenerResult::Propagate;
                 }
-                this->pressKeyFallthrough(KEY_R, down, false, true, false, false, timestamp);
+                this->pressActionFallthrough(GJActionID::FullReset, down, timestamp);
                 return ListenerResult::Stop;
             });
             this->defineKeybind("move-left-p1", [this](bool down, bool repeat, double timestamp) {
                 if (repeat || this->isPaused()) {
                     return ListenerResult::Propagate;
                 }
-                this->pressKeyFallthrough(KEY_A, down, timestamp);
+                this->pressActionFallthrough(GJActionID::Player1Left, down, timestamp);
                 return ListenerResult::Stop;
             });
             this->defineKeybind("move-right-p1", [this](bool down, bool repeat, double timestamp) {
                 if (repeat || this->isPaused()) {
                     return ListenerResult::Propagate;
                 }
-                this->pressKeyFallthrough(KEY_D, down, timestamp);
+                this->pressActionFallthrough(GJActionID::Player1Right, down, timestamp);
                 return ListenerResult::Stop;
             });
             this->defineKeybind("move-left-p2", [this](bool down, bool repeat, double timestamp) {
                 if (repeat || this->isPaused()) {
                     return ListenerResult::Propagate;
                 }
-                this->pressKeyFallthrough(KEY_Left, down, timestamp);
+                this->pressActionFallthrough(GJActionID::Player2Left, down, timestamp);
                 return ListenerResult::Stop;
             });
             this->defineKeybind("move-right-p2", [this](bool down, bool repeat, double timestamp) {
                 if (repeat || this->isPaused()) {
                     return ListenerResult::Propagate;
                 }
-                this->pressKeyFallthrough(KEY_Right, down, timestamp);
+                this->pressActionFallthrough(GJActionID::Player2Right, down, timestamp);
                 return ListenerResult::Stop;
             });
             this->defineKeybind("toggle-hitboxes", [this](bool down, bool repeat, double timestamp) {
                 if (!repeat && down && this->isCurrentPlayLayer() && !this->isPaused()) {
                     // This assumes you have quick keys on
-                    this->pressKeyFallthrough(KEY_P, down, timestamp);
+                    this->pressActionFallthrough(GJActionID::TogglePracticeHitboxes, down, timestamp);
                     return ListenerResult::Stop;
                 }
                 return ListenerResult::Propagate;
@@ -327,11 +301,12 @@ struct $modify(UILayer) {
         );
     }
 
-    static inline bool allowKeyDownThrough = false;
-    void handleKeypress(cocos2d::enumKeyCodes key, bool down, double timestamp) {
-        if (key == enumKeyCodes::KEY_Escape || allowKeyDownThrough) {
-            UILayer::handleKeypress(key, down, timestamp);
-            allowKeyDownThrough = false;
+    static inline bool allowActionThrough = false;
+    bool handleAction(int action, bool down, double timestamp) {
+        if (action == static_cast<int>(GJActionID::Pause) || allowActionThrough) {
+            allowActionThrough = false;
+            return UILayer::handleAction(action, down, timestamp);
         }
+        return true;
     }
 };
